@@ -74,6 +74,11 @@ button,input,select{font:inherit;color:inherit}
 .nav button[aria-current="page"]{background:var(--brand);color:#fff}
 .nav button:focus-visible{outline:3px solid var(--brand)}
 .nav svg{width:18px;height:18px;flex:none}
+.forca{height:6px;border-radius:4px;background:#e5e0d6;overflow:hidden;margin-top:6px}
+.forca-bar{height:100%;width:0;transition:width .2s,background .2s}
+.forca-txt{font-size:12.5px;margin-top:4px;color:#6b6558}
+.mostrar{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:2px;cursor:pointer}
+.dica{font-size:12.5px;color:#6b6558;margin:0}
 .who{margin-top:auto;font-size:13px;color:var(--side-muted);display:flex;flex-direction:column;gap:8px}
 .who b{color:var(--side-fg);font-weight:600}
 main{background:var(--canvas);padding:28px clamp(16px,3vw,40px) 60px;min-width:0}
@@ -147,6 +152,8 @@ td.r,th.r{text-align:right}
 .modal>h3:first-child::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;border-radius:16px 16px 0 0;background:linear-gradient(90deg,var(--brand-deep),var(--brand) 55%,#EF5A62)}
 .modal .foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:6px}
 .recibo{border:1.5px dashed var(--brand);border-radius:10px;padding:16px;background:var(--brand-soft);display:flex;flex-direction:column;gap:6px}
+.papel{background:#fff;color:#000;border:1px solid #cfcfcf;border-radius:4px;padding:18px 14px;box-shadow:0 2px 8px rgba(0,0,0,.12);overflow-x:auto;max-width:100%;margin:0 auto}
+.papel pre{margin:0;font-family:"Courier New",Courier,monospace;font-size:13px;line-height:1.45;color:#000;white-space:pre;font-weight:600}
 .recibo h4{margin:0;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--brand-deep)}
 .recibo pre{margin:0;white-space:pre-wrap;font-family:var(--ui);font-size:14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:80;max-width:calc(100vw - 32px)}
@@ -166,6 +173,21 @@ td.r,th.r{text-align:right}
   main{padding:20px 16px 60px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* tabela de usuários cabe no celular */
+.only-mob{display:none}
+.acoes{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:720px){.hide-mob{display:none}.only-mob{display:inline}}
+/* seleção de parcelas e estorno em lote */
+input[type=checkbox]{width:18px;height:18px;padding:0;accent-color:var(--brand);cursor:pointer;flex:none;border-radius:4px}
+th.sel,td.sel{width:38px;padding-right:0}
+.barsel{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--brand-soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.barsel .tudo{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
+.barsel .info{flex:1;min-width:150px;color:var(--ink2);font-size:13px}
+.lista-est{display:flex;flex-direction:column;gap:8px;max-height:min(44vh,340px);overflow-y:auto}
+.chk{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;cursor:pointer;background:var(--field)}
+.chk.on{border-color:var(--brand);background:var(--brand-soft)}
+.chk input{margin-top:3px}
 </style>
 
 </head><body>
@@ -214,6 +236,7 @@ td.r,th.r{text-align:right}
     <nav class="nav" id="nav" aria-label="Menu principal"></nav>
     <div class="who">
       <div>Conectado como<br><b id="whoName"></b> · <span id="whoRole"></span></div>
+      <button class="btn small" id="pwdBtn" type="button">Minha senha</button>
       <button class="btn small" id="logoutBtn" type="button">Sair</button>
     </div>
   </aside>
@@ -234,7 +257,7 @@ const PERM={
   atendente:["painel","fieis","recebimentos"]
 };
 const PERM_TXT={
-  admin:["Tudo do Tesoureiro","Cria e bloqueia usuários","Faz e restaura backup","Exclui cadastros"],
+  admin:["Tudo do Tesoureiro","Cria, bloqueia e exclui usuários","Faz e restaura backup","Exclui cadastros"],
   tesoureiro:["Cadastra fiéis e carnês","Dá baixa e estorna","Vê relatórios e auditoria"],
   atendente:["Cadastra fiéis","Dá baixa e envia comprovante","Não estorna nem vê relatórios"]
 };
@@ -252,20 +275,65 @@ const MESES_L=["janeiro","fevereiro","março","abril","maio","junho","julho","ag
 const onlyDigits=s=>String(s||"").replace(/\D/g,"");
 
 let db=null, me=null, view="painel", memSess=null, storageOk=true;
+let selEst=new Set();
 
 function load(){try{const r=localStorage.getItem(KEY);return r?JSON.parse(r):null}catch(e){storageOk=false;return null}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));storageOk=true}catch(e){storageOk=false}}
 function audit(acao,detalhe){db.log.unshift({id:uid(),em:new Date().toISOString(),usuario:me?me.nome:"sistema",acao,detalhe:detalhe||""});db.log=db.log.slice(0,400)}
 function can(p){return !!me&&PERM[me.perfil].includes(p)}
 
-async function hash(salt,pass){
+async function hashLegacy(salt,pass){
   const txt=salt+"|"+pass;
   try{
     const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(txt));
     return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
   }catch(e){let h=5381;for(const c of txt)h=((h<<5)+h+c.charCodeAt(0))|0;return "x"+h}
 }
-async function mkUser(nome,login,pass,perfil){const salt=uid();return{id:uid(),nome,login,salt,hash:await hash(salt,pass),perfil,ativo:true}}
+async function hash(salt,pass){
+  try{
+    const enc=new TextEncoder();
+    const key=await crypto.subtle.importKey("raw",enc.encode(pass),"PBKDF2",false,["deriveBits"]);
+    const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc.encode(salt),iterations:150000},key,256);
+    return "p2$"+Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,"0")).join("");
+  }catch(e){return hashLegacy(salt,pass)}
+}
+async function confere(u,pass){
+  const h=u.hash.startsWith("p2$")?await hash(u.salt,pass):await hashLegacy(u.salt,pass);
+  return h===u.hash;
+}
+const SENHAS_FRACAS=["12345678","123456789","1234567890","senha123","senha1234","password","password1","qwerty123","abc12345","dizimo123","tesouro123","pastoral123","jesus1234","deus12345","mudar123","admin123","admin1234","brasil123","12345abc","abcd1234"];
+/* regras da senha; "forte" só serve para o medidor */
+function avaliarSenha(p,u){
+  const baixa=p.toLowerCase();
+  if(p.length<8)return{erro:"Use pelo menos 8 caracteres."};
+  if(!/[a-zA-ZÀ-ÿ]/.test(p)||!/[0-9]/.test(p))return{erro:"Misture letras e números."};
+  if(/^(.)\1+$/.test(p))return{erro:"Evite repetir o mesmo caractere."};
+  if(SENHAS_FRACAS.includes(baixa)||/^(0123|1234|2345|abcd|qwer)/.test(baixa)&&p.length<10)return{erro:"Essa senha é fácil de adivinhar. Escolha outra."};
+  if(u&&u.login&&baixa.includes(u.login.toLowerCase()))return{erro:"A senha não pode conter o seu usuário."};
+  let pts=0;
+  if(p.length>=10)pts++;if(p.length>=14)pts++;
+  if(/[a-z]/.test(p)&&/[A-Z]/.test(p))pts++;
+  if(/[^a-zA-Z0-9]/.test(p))pts++;
+  return{erro:"",forte:pts};
+}
+function atualizarForca(inp){
+  const box=inp.closest(".senhabox")||document,bar=box.querySelector(".forca-bar"),txt=box.querySelector(".forca-txt");
+  if(!bar)return;
+  const v=inp.value,u=trocaPend?trocaPend.u:me;
+  if(!v){bar.style.width="0";txt.textContent="";return}
+  const r=avaliarSenha(v,u);
+  if(r.erro){bar.style.width="25%";bar.style.background="#b42318";txt.textContent=r.erro;return}
+  const n=r.forte;
+  bar.style.width=(n<=1?50:n===2?75:100)+"%";
+  bar.style.background=n<=1?"#b7791f":"#2f7d4f";
+  txt.textContent=n<=1?"Aceitável. Quanto mais longa, melhor.":n===2?"Boa senha.":"Senha forte.";
+}
+const campoSenha=(id,label,extra)=>'<label class="f" for="'+id+'">'+label+'<input id="'+id+'" type="password" autocomplete="new-password" '+(extra||"")+'></label>';
+const blocoNova=()=>'<div class="senhabox">'+campoSenha("npA","Nova senha","")+'<div class="forca"><div class="forca-bar"></div></div><div class="forca-txt" aria-live="polite"></div>'
+  +campoSenha("npB","Repita a nova senha","")
+  +'<label class="mostrar"><input type="checkbox" id="npMostrar"> Mostrar senhas</label></div>'
+  +'<p class="dica">Dica: uma frase fácil de lembrar funciona bem, por exemplo <b>capela-jesus-mestre-2026</b>. Não compartilhe a senha com ninguém, nem com o administrador.</p>';
+async function mkUser(nome,login,pass,perfil,trocar){const salt=uid();return{id:uid(),nome,login,salt,hash:await hash(salt,pass),perfil,ativo:true,trocar:!!trocar}}
 
 /* datas do carnê */
 function vencDate(f,n){
@@ -298,9 +366,9 @@ async function seed(){
   const t=today(),ini=new Date(t.getFullYear(),t.getMonth()-5,1);
   const inicio=ini.getFullYear()+"-"+pad(ini.getMonth()+1);
   db={versao:1,exemplo:true,config:{capela:"Capela Jesus Mestre",recibo:1},users:[],fieis:[],pagamentos:[],log:[]};
-  db.users.push(await mkUser("Administrador","admin","dizimo123","admin"));
-  db.users.push(await mkUser("Tesouraria","tesouraria","tesouro123","tesoureiro"));
-  db.users.push(await mkUser("Maria (Pastoral)","maria","pastoral123","atendente"));
+  db.users.push(await mkUser("Administrador","admin","dizimo123","admin",true));
+  db.users.push(await mkUser("Tesouraria","tesouraria","tesouro123","tesoureiro",true));
+  db.users.push(await mkUser("Maria (Pastoral)","maria","pastoral123","atendente",true));
   const nomes=[["Ana Paula Ferreira",30,5],["José Carlos Barbosa",50,10],["Maria das Dores Silva",20,5],["Antônio Marcos Lima",100,15],
     ["Francisca Oliveira",40,10],["Severino Almeida",60,20],["Luciana Cavalcanti",25,5],["Raimundo Nonato",80,15],
     ["Josefa Maria Santos",35,10],["Pedro Henrique Souza",50,20],["Rita de Cássia Moura",70,5],["Edvaldo Pereira",30,15]];
@@ -332,7 +400,7 @@ async function doLogin(ev){
   if(Date.now()<lockUntil){err.textContent="Muitas tentativas. Aguarde "+Math.ceil((lockUntil-Date.now())/1000)+" segundos.";return}
   const login=$("#lgUser").value.trim().toLowerCase(),pass=$("#lgPass").value;
   const u=db.users.find(x=>x.login===login);
-  const ok=u&&u.ativo&&(await hash(u.salt,pass))===u.hash;
+  const ok=u&&u.ativo&&(await confere(u,pass));
   if(!ok){
     fails++;
     if(u&&!u.ativo){err.textContent="Este usuário está bloqueado. Fale com o administrador."}
@@ -340,12 +408,37 @@ async function doLogin(ev){
     else err.textContent="Usuário ou senha incorretos.";
     return;
   }
-  fails=0;err.textContent="";me=u;setSess(u.id);audit("Entrou no sistema");save();
-  $("#lgPass").value="";view="painel";showApp();
+  fails=0;err.textContent="";
+  $("#lgPass").value="";
+  const forcar=u.trocar||!!avaliarSenha(pass,u).erro;
+  if(!forcar&&!u.hash.startsWith("p2$")){u.salt=uid();u.hash=await hash(u.salt,pass);save()}
+  if(forcar){entrar(u);pedirNovaSenha(u,pass,u.trocar?"Esta é uma senha provisória. Crie a sua própria senha para continuar.":"Sua senha atual é fraca para os padrões do app. Crie uma nova para continuar.");return}
+  entrar(u);
+}
+function entrar(u){me=u;setSess(u.id);audit("Entrou no sistema");save();view="painel";showApp()}
+let trocaPend=null;
+function pedirNovaSenha(u,atual,motivo){
+  trocaPend={u,atual};
+  openModal('<h3>Crie sua senha</h3><p style="margin:0">'+esc(motivo)+'</p>'+blocoNova()
+    +'<div class="err" id="npErr"></div><div class="foot"><button class="btn" data-act="cancelarTroca">Sair</button><button class="btn primary" data-act="salvarTroca">Salvar e continuar</button></div>');
+}
+function modalMinhaSenha(){
+  trocaPend=null;
+  openModal('<h3>Minha senha</h3>'+campoSenha("npAtual","Senha atual","autocomplete=\"current-password\"")+blocoNova()
+    +'<div class="err" id="npErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarMinhaSenha">Salvar senha</button></div>');
+}
+function modalEditUser(id){
+  const u=db.users.find(x=>x.id===id),eu=u.id===me.id;
+  openModal('<h3>Editar usuário</h3>'+fld("euNome","Nome","")+'<div class="grid2">'+fld("euLogin","Usuário (sem espaços)","",'autocomplete="off"')+'</div>'
+  +'<label class="f" for="euPerfil">Perfil<select id="euPerfil"'+(eu?' disabled':'')+'><option value="atendente">Atendente</option><option value="tesoureiro">Tesoureiro</option><option value="admin">Administrador</option></select></label>'
+  +(eu?'<p class="dica">Você não pode mudar o seu próprio perfil.</p>':'')
+  +'<p class="dica">Mudar o nome não altera comprovantes e registros antigos, que continuam com o nome da época.</p>'
+  +'<div class="err" id="euErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarEditUser" data-id="'+id+'">Salvar</button></div>');
+  $("#euNome").value=u.nome;$("#euLogin").value=u.login;$("#euPerfil").value=u.perfil;
 }
 function logout(motivo){
   if(me){audit(motivo||"Saiu do sistema");save()}
-  me=null;setSess(null);closeModal();$("#app").classList.add("hidden");$("#login").classList.remove("hidden");
+  trocaPend=null;me=null;setSess(null);closeModal();$("#app").classList.add("hidden");$("#login").classList.remove("hidden");
   if(motivo)$("#lgErr").textContent=motivo+".";
 }
 let idle=null;
@@ -355,10 +448,10 @@ function resetIdle(){clearTimeout(idle);if(me)idle=setTimeout(()=>logout("Sessã
 /* ---------- estrutura ---------- */
 const ICO={painel:"M3 12l9-8 9 8M5 10v10h14V10",fieis:"M16 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21c0-4 4-6 8-6s8 2 8 6",
   recebimentos:"M4 7h16v12H4zM4 11h16",relatorios:"M5 20V10M12 20V4M19 20v-7",
-  usuarios:"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",auditoria:"M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"};
+  usuarios:"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",backup:"M12 4v11M7 11l5 5 5-5M5 20h14",auditoria:"M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"};
 const ico=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+ICO[n]+'"/></svg>';
 const MENU=[["painel","Painel","painel"],["fieis","Fiéis e carnês","fieis"],["recebimentos","Recebimentos","recebimentos"],
-  ["relatorios","Relatórios","relatorios"],["usuarios","Acesso e dados","usuarios"],["auditoria","Registro de ações","auditoria"]];
+  ["relatorios","Relatórios","relatorios"],["usuarios","Usuários","usuarios"],["backup","Cópia de segurança","backup"],["auditoria","Registro de ações","auditoria"]];
 let selFiel=null,fq="",ffiltro="todos",recMes=iso(today()).slice(0,7),relMes=iso(today()).slice(0,7);
 
 function showApp(){
@@ -371,8 +464,8 @@ function render(){
   if(!can(view)&&view!=="fiel")view="painel";
   const cur=view==="fiel"?"fieis":view;
   $("#nav").innerHTML=items.map(m=>'<button type="button" data-act="go" data-v="'+m[0]+'"'+(m[0]===cur?' aria-current="page"':'')+'>'+ico(m[2])+m[1]+'</button>').join("");
-  const fn={painel:vPainel,fieis:vFieis,fiel:vFiel,recebimentos:vRec,relatorios:vRel,usuarios:vUsers,auditoria:vAud}[view];
-  $("#main").innerHTML=""+(!storageOk?'<div class="demo" style="margin-bottom:16px;background:var(--bad-soft);color:var(--bad)">Este navegador não está guardando os dados. Faça backup em Acesso e dados antes de fechar.</div>':"")+fn();
+  const fn={painel:vPainel,fieis:vFieis,fiel:vFiel,recebimentos:vRec,relatorios:vRel,usuarios:vUsers,backup:vBackup,auditoria:vAud}[view];
+  $("#main").innerHTML=""+(!storageOk?'<div class="demo" style="margin-bottom:16px;background:var(--bad-soft);color:var(--bad)">Este navegador não está guardando os dados. Faça uma cópia em Cópia de segurança antes de fechar.</div>':"")+fn();if(view==="recebimentos")atualizarBarraEst();
 }
 const pill=(t,k)=>'<span class="pill '+k+'">'+t+'</span>';
 function situacao(f){
@@ -464,7 +557,7 @@ function vFiel(){
     return'<button type="button" class="parc '+cls+'" data-act="parcela" data-n="'+x.n+'"><small>Parcela</small><b class="num">'+x.n+' / '+f.parcelas+'</b><span class="num">'+brl(x.pag?x.pag.valor:f.valor)+'</span><small>'+rot+'</small></button>';
   }).join("");
   return'<div class="top"><div><button class="btn small ghost" data-act="go" data-v="fieis">← Voltar</button><h2 style="margin-top:8px">'+esc(f.nome)+'</h2><div class="muted">Carnê '+esc(f.carne)+' · '+esc(f.fone)+(f.comunidade?' · '+esc(f.comunidade):'')+'</div></div>'
-  +'<div class="actions"><button class="btn" data-act="editFiel" data-id="'+f.id+'">Editar cadastro</button>'
+  +'<div class="actions"><button class="btn" data-act="editFiel" data-id="'+f.id+'">Editar cadastro</button>'+(can("excluir")?'<button class="btn danger" data-act="excluirFiel" data-id="'+f.id+'">Excluir cadastro</button>':'')
   +(c.proxima?'<button class="btn primary" data-act="parcela" data-n="'+c.proxima+'">Dar baixa na parcela '+c.proxima+'</button>':'')+'</div></div>'
   +'<div class="kpis"><div class="kpi"><small>Parcela mensal</small><strong class="num">'+brl(f.valor)+'</strong><small>vence todo dia '+f.dia+'</small></div>'
   +'<div class="kpi"><small>Já pago</small><strong class="num">'+brl(r.totalPago)+'</strong><small>'+r.pagas+' de '+f.parcelas+' parcelas</small></div>'
@@ -475,13 +568,25 @@ function vFiel(){
 
 /* ---------- recebimentos ---------- */
 function vRec(){
-  const l=db.pagamentos.filter(p=>p.data.slice(0,7)===recMes).sort((a,b)=>b.data.localeCompare(a.data)||b.recibo.localeCompare(a.recibo));
+  const l=db.pagamentos.filter(p=>p.data.slice(0,7)===recMes).sort((a,b)=>b.data.localeCompare(a.data)||b.recibo.localeCompare(a.recibo)||a.parcela-b.parcela);
   const tot=l.filter(p=>!p.estornado).reduce((s,p)=>s+p.valor,0);
+  const pode=can("estornar"),elegiveis=l.filter(p=>!p.estornado),ids=new Set(elegiveis.map(p=>p.id));
+  selEst.forEach(i=>{if(!ids.has(i))selEst.delete(i)});
   return'<div class="top"><h2>Recebimentos</h2><div class="actions"><label class="f" for="recMes" style="flex-direction:row;align-items:center">Mês <input id="recMes" type="month" value="'+recMes+'" style="width:auto"></label></div></div>'
-  +'<section class="panel"><p style="margin-top:0"><b class="num">'+brl(tot)+'</b> <span class="muted">recebidos em '+l.filter(p=>!p.estornado).length+' baixas</span></p>'
-  +(l.length?'<div class="tablewrap"><table><thead><tr><th>Recibo</th><th>Data</th><th>Fiel</th><th>Parcela</th><th class="r">Valor</th><th>Forma</th><th>Por</th><th></th></tr></thead><tbody>'
-  +l.map(p=>{const f=db.fieis.find(x=>x.id===p.fielId);return'<tr><td class="num">'+p.recibo+'</td><td class="num">'+br(p.data)+'</td><td>'+esc(f?f.nome:"—")+'</td><td class="num">'+p.parcela+'</td><td class="r num">'+(p.estornado?'<s>'+brl(p.valor)+'</s>':brl(p.valor))+'</td><td>'+esc(p.forma)+'</td><td>'+esc(p.usuario)+'</td>'
-  +'<td class="r">'+(p.estornado?pill("Estornado","bad"):'<button class="btn small" data-act="recibo" data-id="'+p.id+'">Comprovante</button>'+(can("estornar")?' <button class="btn small danger" data-act="estornar" data-id="'+p.id+'">Estornar</button>':''))+'</td></tr>'}).join("")+'</tbody></table></div>':'<div class="empty">Nenhum recebimento neste mês.</div>')+'</section>';
+  +'<section class="panel"><p style="margin-top:0"><b class="num">'+brl(tot)+'</b> <span class="muted">recebidos em '+elegiveis.length+' baixas</span></p>'
+  +(pode&&elegiveis.length?'<div class="barsel"><label class="tudo"><input type="checkbox" id="selTodas"> Selecionar todas</label><span class="info" id="selInfo"></span><button class="btn small danger" id="btnEstSel" data-act="estornarSel" disabled>Estornar selecionadas</button></div>':'')
+  +(l.length?'<div class="tablewrap"><table><thead><tr>'+(pode?'<th class="sel"></th>':'')+'<th>Recibo</th><th>Data</th><th>Fiel</th><th>Parcela</th><th class="r">Valor</th><th>Forma</th><th>Por</th><th></th></tr></thead><tbody>'
+  +l.map(p=>{const f=db.fieis.find(x=>x.id===p.fielId);return'<tr>'+(pode?'<td class="sel">'+(p.estornado?'':'<input type="checkbox" class="ckRec" value="'+p.id+'"'+(selEst.has(p.id)?' checked':'')+' aria-label="Selecionar parcela '+p.parcela+' de '+esc(f?f.nome:"")+'">')+'</td>':'')
+  +'<td class="num">'+p.recibo+'</td><td class="num">'+br(p.data)+'</td><td>'+esc(f?f.nome:"—")+'</td><td class="num">'+p.parcela+'</td><td class="r num">'+(p.estornado?'<s>'+brl(p.valor)+'</s>':brl(p.valor))+'</td><td>'+esc(p.forma)+'</td><td>'+esc(p.usuario)+'</td>'
+  +'<td class="r">'+(p.estornado?pill("Estornado","bad"):'<button class="btn small" data-act="recibo" data-id="'+p.id+'">Comprovante</button>'+(pode?' <button class="btn small danger" data-act="estornar" data-id="'+p.id+'">Estornar</button>':''))+'</td></tr>'}).join("")+'</tbody></table></div>':'<div class="empty">Nenhum recebimento neste mês.</div>')+'</section>';
+}
+function atualizarBarraEst(){
+  const b=$("#btnEstSel");if(!b)return;
+  const n=selEst.size,tot=db.pagamentos.filter(p=>selEst.has(p.id)).reduce((s,p)=>s+p.valor,0);
+  b.disabled=!n;b.textContent=n?"Estornar "+n+(n>1?" selecionadas":" selecionada"):"Estornar selecionadas";
+  $("#selInfo").textContent=n?n+(n>1?" parcelas":" parcela")+" · "+brl(tot):"Marque as parcelas que deseja estornar";
+  const all=[...document.querySelectorAll(".ckRec")],t=$("#selTodas");
+  if(t){t.checked=all.length>0&&all.every(c=>c.checked);t.indeterminate=n>0&&!t.checked}
 }
 
 /* ---------- relatórios ---------- */
@@ -525,12 +630,17 @@ async function baixar(nome,linhas){
 
 /* ---------- acesso e dados ---------- */
 function vUsers(){
-  return'<div class="top"><h2>Acesso e dados</h2><div class="actions"><button class="btn primary" data-act="novoUser">Novo usuário</button></div></div>'
-  +'<section class="panel" style="margin-bottom:16px"><h3>Quem pode entrar</h3><div class="tablewrap"><table><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>'
-  +db.users.map(u=>'<tr><td><b>'+esc(u.nome)+'</b></td><td>'+esc(u.login)+'</td><td>'+ROLES[u.perfil]+'</td><td>'+(u.ativo?pill("Ativo","ok"):pill("Bloqueado","bad"))+'</td><td class="r">'
-  +'<button class="btn small" data-act="senha" data-id="'+u.id+'">Nova senha</button> '+(u.id!==me.id?'<button class="btn small '+(u.ativo?'danger':'')+'" data-act="toggleUser" data-id="'+u.id+'">'+(u.ativo?'Bloquear':'Reativar')+'</button>':'')+'</td></tr>').join("")+'</tbody></table></div></section>'
-  +'<section class="panel" style="margin-bottom:16px"><h3>O que cada perfil pode fazer</h3><div class="perm">'
-  +Object.keys(ROLES).map(k=>'<div class="panel"><b>'+ROLES[k]+'</b><ul>'+PERM_TXT[k].map(t=>'<li>'+t+'</li>').join("")+'</ul></div>').join("")+'</div></section>'
+  const ativos=db.users.filter(u=>u.ativo).length;
+  return'<div class="top"><div><h2>Usuários</h2><div class="muted">Pessoas da pastoral que podem entrar no app · '+ativos+' com acesso</div></div><div class="actions"><button class="btn primary" data-act="novoUser">Novo usuário</button></div></div>'
+  +'<section class="panel" style="margin-bottom:16px"><h3>Quem pode entrar</h3><div class="tablewrap"><table><thead><tr><th>Nome</th><th class="hide-mob">Usuário</th><th class="hide-mob">Perfil</th><th>Situação</th><th></th></tr></thead><tbody>'
+  +db.users.map(u=>'<tr><td><b>'+esc(u.nome)+'</b>'+(u.id===me.id?' <span class="muted">(você)</span>':'')+'<br><span class="muted only-mob">'+esc(u.login)+' · '+ROLES[u.perfil]+'</span></td><td class="hide-mob">'+esc(u.login)+'</td><td class="hide-mob">'+ROLES[u.perfil]+'</td><td>'+(u.ativo?pill("Ativo","ok"):pill("Bloqueado","bad"))+(u.trocar?'<br><span class="muted">vai criar senha</span>':'')+'</td><td class="r"><div class="acoes">'
+  +'<button class="btn small" data-act="editUser" data-id="'+u.id+'">Editar</button> <button class="btn small" data-act="senha" data-id="'+u.id+'">Senha provisória</button> '+(u.id!==me.id?'<button class="btn small '+(u.ativo?'danger':'')+'" data-act="toggleUser" data-id="'+u.id+'">'+(u.ativo?'Bloquear':'Reativar')+'</button> <button class="btn small danger" data-act="excluirUser" data-id="'+u.id+'">Excluir</button>':'')+'</div></td></tr>').join("")+'</tbody></table></div>'
+  +'<p class="muted" style="margin:12px 0 0">Saiu da pastoral? Use <b>Excluir</b>. Para uma pausa, use <b>Bloquear</b>: o cadastro fica guardado e a pessoa pode voltar depois.</p></section>'
+  +'<section class="panel"><h3>O que cada perfil pode fazer</h3><div class="perm">'
+  +Object.keys(ROLES).map(k=>'<div class="panel"><b>'+ROLES[k]+'</b><ul>'+PERM_TXT[k].map(t=>'<li>'+t+'</li>').join("")+'</ul></div>').join("")+'</div></section>';
+}
+function vBackup(){
+  return'<div class="top"><h2>Cópia de segurança</h2></div>'
   +'<section class="panel"><h3>Dados e cópia de segurança</h3><p class="muted" style="margin-top:0">Os dados ficam guardados neste navegador. Baixe uma cópia toda semana e guarde em um pendrive ou no e-mail da pastoral.</p>'
   +'<div class="chips"><button class="btn" data-act="backup">Baixar cópia de segurança</button><label class="btn" for="restore" style="cursor:pointer">Restaurar cópia</label><input id="restore" type="file" accept=".json,application/json" class="hidden">'
   +(db.exemplo?'<button class="btn danger" data-act="limpar">Apagar cadastros de exemplo</button>':'')+'</div></section>';
@@ -596,48 +706,153 @@ function confirmarBaixa(id,n){
   for(let k=n;ps.length<qtd&&k<=f.parcelas;k++)if(!pg[k])ps.push(k);
   if(ps.length<qtd){err.textContent="Não há parcelas livres suficientes.";return}
   const rec=nextRecibo();
-  ps.forEach(k=>db.pagamentos.push({id:uid(),fielId:f.id,parcela:k,valor,data,forma,recibo:rec,usuario:me.nome,enviado:false,estornado:false}));
+  const agora=new Date(),hora=pad(agora.getHours())+":"+pad(agora.getMinutes());
+  ps.forEach(k=>db.pagamentos.push({id:uid(),fielId:f.id,parcela:k,valor,data,hora,forma,recibo:rec,usuario:me.nome,enviado:false,estornado:false}));
   audit("Baixa de parcela",f.nome+" · parcela(s) "+ps.join(", ")+" · recibo "+rec);save();
   render();modalRecibo(rec);
+}
+const LARG=34;
+let ACC=false;
+const ascii=t=>ACC?String(t):String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+function centro(t){t=ascii(t).toUpperCase();return " ".repeat(Math.max(0,Math.floor((LARG-t.length)/2)))+t}
+function campo(rot,val){
+  const R=15,w=LARG-R,out=[];let rest=ascii(val);
+  const rl=(rot+":").padEnd(R);
+  while(true){
+    if(rest.length<=w){out.push((out.length?" ".repeat(R):rl)+rest);break}
+    let cut=rest.lastIndexOf(" ",w);if(cut<1)cut=w;
+    out.push((out.length?" ".repeat(R):rl)+rest.slice(0,cut));rest=rest.slice(cut).trim();
+  }
+  return out;
+}
+function linhasRecibo(r){
+  const ps=r.ps,parcs=ps.map(p=>p.parcela).sort((a,b)=>a-b),rec=ps[0].recibo;
+  const tr="-".repeat(LARG),eq="=".repeat(LARG);
+  const valor="R$ "+r.tot.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const rv="VALOR PAGO";
+  const aut=(ps[0].id||"").replace(/[^a-z0-9]/gi,"").toUpperCase().slice(-10).padStart(10,"0");
+  return[
+    centro(db.config.capela),centro("Pastoral do Dízimo"),eq,
+    centro("C O M P R O V A N T E"),centro("DE PAGAMENTO"),eq,
+    ...campo("Número",rec),
+    ...campo("Vencimento",parcs.map(n=>br(iso(vencDate(r.f,n)))).join(", ")),
+    ...campo("Pagamento",br(ps[0].data)),...(ps[0].hora?campo("Hora",ps[0].hora):[]),tr,
+    ...campo("Fiel",r.f.nome),...campo("Carnê",String(r.f.carne)),
+    ...campo("Parcela(s)",parcs.join(", ")+" de "+r.f.parcelas),...campo("Forma",ps[0].forma),tr,
+    rv+" ".repeat(Math.max(1,LARG-rv.length-valor.length))+valor,tr,
+    ...campo("Recebido por",ps[0].usuario),
+    ...campo("Situação",r.pagas+"/"+r.f.parcelas+" parcelas pagas"),tr,
+    ...campo("Autenticação",aut),eq,
+    centro("Deus abençoe você"),centro("e sua família!"),""
+  ];
 }
 function textoRecibo(rec){
   const ps=db.pagamentos.filter(p=>p.recibo===rec&&!p.estornado);if(!ps.length)return null;
   const f=db.fieis.find(x=>x.id===ps[0].fielId),r=resumoFiel(f),tot=ps.reduce((s,p)=>s+p.valor,0);
-  const parcs=ps.map(p=>p.parcela).sort((a,b)=>a-b);
-  return{f,ps,tot,txt:"*"+db.config.capela+" · Pastoral do Dízimo*\nComprovante nº "+rec+"\n\nFiel: "+f.nome+" (carnê "+f.carne+")\nParcela(s): "+parcs.join(", ")+" de "+f.parcelas+"\nValor: "+brl(tot)+"\nPago em: "+br(ps[0].data)+" ("+ps[0].forma+")\nRecebido por: "+ps[0].usuario+"\nSituação do carnê: "+r.pagas+" de "+f.parcelas+" parcelas pagas\n\nQue Deus abençoe você e sua família! 🙏"};
+  const o={f,ps,tot,pagas:r.pagas};
+  o.linhas=linhasRecibo(o);
+  o.txt="```\n"+o.linhas.join("\n")+"\n```";
+  return o;
+}
+function reciboCanvas(r){
+  const L=r.linhas,fs=26,lh=38,pad=40;
+  const c=document.createElement("canvas"),x=c.getContext("2d");
+  const fonte='bold '+fs+'px "Courier New",Courier,monospace';
+  x.font=fonte;const cw=x.measureText("M").width;
+  c.width=Math.round(LARG*cw+pad*2);c.height=L.length*lh+pad*2;
+  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+  x.fillStyle="#000";x.font=fonte;x.textBaseline="top";
+  L.forEach((t,i)=>x.fillText(t,pad,pad+i*lh));
+  return c;
+}
+function reciboPDF(r){
+  ACC=true;let L;try{L=linhasRecibo(r)}finally{ACC=false}
+  const enc=t=>{let o="";for(const ch of t){const c=ch.charCodeAt(0);o+=(c<256?ch:"?")}return o.replace(/[\\()]/g,m=>"\\"+m)};
+  const fs=15,cw=fs*0.6,lh=22,pw=595,ph=842,W=LARG*cw,x0=(pw-W)/2,pad=26;
+  const top=ph-90,h=L.length*lh+pad*2,bx=x0-pad,by=top-h;
+  let c="0 0 0 rg 0 0 0 RG 1 w\n"+bx.toFixed(1)+" "+by.toFixed(1)+" "+(W+pad*2).toFixed(1)+" "+h.toFixed(1)+" re S\nBT /F1 "+fs+" Tf\n";
+  L.forEach((t,k)=>{c+="1 0 0 1 "+x0.toFixed(1)+" "+(top-pad-fs-k*lh).toFixed(1)+" Tm ("+enc(t)+") Tj\n"});
+  c+="ET\nBT /F2 9 Tf 1 0 0 1 "+bx.toFixed(1)+" "+(by-18).toFixed(1)+" Tm ("+enc("Comprovante emitido pelo sistema do Dízimo · "+db.config.capela)+") Tj ET";
+  const obj=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pw+" "+ph+"] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>",
+    "<< /Length "+c.length+" >>\nstream\n"+c+"\nendstream",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
+    "<< /Title (Comprovante "+enc(r.ps[0].recibo)+") /Producer (Dizimo) >>"
+  ];
+  let out="%PDF-1.4\n",offs=[];
+  obj.forEach((o,k)=>{offs.push(out.length);out+=(k+1)+" 0 obj\n"+o+"\nendobj\n"});
+  const xr=out.length;
+  out+="xref\n0 "+(obj.length+1)+"\n0000000000 65535 f \n"+offs.map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")
+    +"trailer\n<< /Size "+(obj.length+1)+" /Root 1 0 R /Info 7 0 R >>\nstartxref\n"+xr+"\n%%EOF";
+  const u8=new Uint8Array(out.length);for(let k=0;k<out.length;k++)u8[k]=out.charCodeAt(k)&255;
+  return new Blob([u8],{type:"application/pdf"});
+}
+async function enviarArquivoRecibo(rec,tipo,auto){
+  const r=textoRecibo(rec);if(!r)return;
+  let blob,nome,mime;
+  if(tipo==="pdf"){blob=reciboPDF(r);nome="comprovante-"+rec+".pdf";mime="application/pdf"}
+  else{const c=reciboCanvas(r);blob=await new Promise(ok=>c.toBlob(ok,"image/png"));nome="comprovante-"+rec+".png";mime="image/png"}
+  try{
+    const file=new File([blob],nome,{type:mime});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:"Comprovante "+rec});
+      db.pagamentos.forEach(p=>{if(p.recibo===rec)p.enviado=true});
+      audit("Comprovante enviado ("+tipo+")","recibo "+rec);save();modalRecibo(rec);toast("Comprovante compartilhado.");return;
+    }
+  }catch(e){if(e&&e.name==="AbortError")return}
+  if(auto)return;
+  try{await salvarArq(nome,blob,mime);window.open(waLink(r.f.fone,"Comprovante nº "+rec+" em anexo."),"_blank","noopener");toast("PDF salvo. Anexe-o na conversa do WhatsApp.")}catch(e){toast("Não foi possível gerar o arquivo.")}
 }
 function modalRecibo(rec){
   const r=textoRecibo(rec);if(!r){toast("Comprovante não encontrado.");return}
   const env=r.ps.every(p=>p.enviado);
-  openModal('<h3>Comprovante nº '+rec+'</h3><div class="recibo"><pre>'+esc(r.txt)+'</pre></div>'
-  +'<div class="muted">O botão abre o WhatsApp com a mensagem pronta para <b>'+esc(r.f.fone)+'</b>. A mensagem só é enviada quando você tocar em enviar no WhatsApp.</div>'
+  openModal('<h3>Comprovante nº '+rec+'</h3><div class="papel"><pre>'+esc(r.linhas.join("\n"))+'</pre></div>'
   +(env?'<div>'+pill("Marcado como enviado","ok")+'</div>':'')
-  +'<div class="foot"><button class="btn" data-act="copiar" data-rec="'+rec+'">Copiar texto</button><a class="btn primary" target="_blank" rel="noopener" href="'+waLink(r.f.fone,r.txt)+'" data-act="abriuWa" data-rec="'+rec+'">Abrir no WhatsApp</a><button class="btn" data-act="enviado" data-rec="'+rec+'">Marcar como enviado</button><button class="btn" data-act="fechar">Fechar</button></div>');
+  +'<div class="foot"><button class="btn primary" data-act="pdfRecibo" data-rec="'+rec+'">Enviar PDF pelo WhatsApp</button><button class="btn" data-act="enviado" data-rec="'+rec+'">Marcar como enviado</button><button class="btn" data-act="fechar">Fechar</button></div>');
 }
-function modalEstorno(pid){
-  const p=db.pagamentos.find(x=>x.id===pid);const f=db.fieis.find(x=>x.id===p.fielId);
-  openModal('<h3>Estornar baixa</h3><p style="margin:0">Parcela <b>'+p.parcela+'</b> de <b>'+esc(f.nome)+'</b> · '+brl(p.valor)+'. A parcela volta a ficar aberta.</p>'+fld("meMot","Motivo do estorno","","required")
-  +'<div class="err" id="meErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn danger" data-act="confirmarEstorno" data-id="'+pid+'">Estornar</button></div>');
+function modalEstorno(ids,marcados){
+  const itens=ids.map(id=>db.pagamentos.find(x=>x.id===id)).filter(p=>p&&!p.estornado);
+  if(!itens.length){toast("Não há baixas para estornar.");return}
+  const nome=p=>{const f=db.fieis.find(x=>x.id===p.fielId);return f?f.nome:"—"};
+  itens.sort((a,b)=>nome(a).localeCompare(nome(b),"pt-BR")||a.parcela-b.parcela);
+  const pre=new Set(marcados&&marcados.length?marcados:itens.map(p=>p.id));
+  openModal('<h3>Estornar baixas</h3><p style="margin:0">Marque as parcelas que voltam a ficar abertas. O motivo você escreve <b>uma única vez</b>, para todas.</p>'
+  +'<div class="lista-est">'+itens.map(p=>'<label class="chk"><input type="checkbox" class="ckEst" value="'+p.id+'"'+(pre.has(p.id)?' checked':'')+'><span><b>'+esc(nome(p))+'</b> · parcela '+p.parcela+'<br><span class="muted num">'+brl(p.valor)+' · comprovante '+p.recibo+' · '+br(p.data)+'</span></span></label>').join("")+'</div>'
+  +'<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><button class="btn small" type="button" data-act="marcarEst">Marcar todas</button><b class="num" id="esResumo"></b></div>'
+  +fld("meMot","Motivo do estorno (vale para todas)","","required")
+  +'<div class="err" id="meErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn danger" id="esBtn" data-act="confirmarEstorno">Estornar</button></div>');
+  atualizarResumoEst();
+}
+function atualizarResumoEst(){
+  const cks=[...document.querySelectorAll("#modalRoot .ckEst")],on=cks.filter(c=>c.checked);
+  cks.forEach(c=>c.closest(".chk").classList.toggle("on",c.checked));
+  const tot=on.reduce((s,c)=>s+db.pagamentos.find(p=>p.id===c.value).valor,0);
+  $("#esResumo").textContent=on.length?on.length+(on.length>1?" parcelas":" parcela")+" · "+brl(tot):"Nenhuma marcada";
+  const b=$("#esBtn");b.disabled=!on.length;b.textContent=on.length>1?"Estornar "+on.length+" parcelas":"Estornar";
+  const m=document.querySelector('#modalRoot [data-act="marcarEst"]');if(m)m.textContent=on.length===cks.length?"Desmarcar todas":"Marcar todas";
 }
 function modalUser(){
-  openModal('<h3>Novo usuário</h3>'+fld("muNome","Nome","")+'<div class="grid2">'+fld("muLogin","Usuário (sem espaços)","",'autocomplete="off"')+fld("muPass","Senha (mínimo 6)","",'type="password" autocomplete="new-password"')+'</div>'
+  openModal('<h3>Novo usuário</h3>'+fld("muNome","Nome","")+'<div class="grid2">'+fld("muLogin","Usuário (sem espaços)","",'autocomplete="off"')+fld("muPass","Senha provisória (mín. 8)","",'type="password" autocomplete="new-password"')+'</div>'
   +'<label class="f" for="muPerfil">Perfil<select id="muPerfil"><option value="atendente">Atendente</option><option value="tesoureiro">Tesoureiro</option><option value="admin">Administrador</option></select></label>'
-  +'<div class="err" id="muErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarUser">Criar usuário</button></div>');
+  +'<p class="dica">A pessoa será obrigada a criar a própria senha no primeiro acesso.</p><div class="err" id="muErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarUser">Criar usuário</button></div>');
 }
 function modalSenha(id){
   const u=db.users.find(x=>x.id===id);
-  openModal('<h3>Nova senha · '+esc(u.nome)+'</h3>'+fld("msPass","Nova senha (mínimo 6)","",'type="password" autocomplete="new-password"')+'<div class="err" id="msErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarSenha" data-id="'+id+'">Salvar senha</button></div>');
+  openModal('<h3>Senha provisória · '+esc(u.nome)+'</h3><p class="dica">Informe uma senha provisória. No próximo acesso, a pessoa criará a senha dela.</p>'+fld("msPass","Senha provisória (mín. 8)","",'type="password" autocomplete="new-password"')+'<div class="err" id="msErr"></div><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn primary" data-act="salvarSenha" data-id="'+id+'">Salvar senha</button></div>');
 }
 
 /* ---------- ações ---------- */
 let pendingRestore=null;
 const fielAtual=()=>db.fieis.find(x=>x.id===selFiel);
-function confirmModal(titulo,texto,act,btn){
-  openModal('<h3>'+titulo+'</h3><p style="margin:0">'+texto+'</p><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn danger" data-act="'+act+'">'+btn+'</button></div>');
+function confirmModal(titulo,texto,act,btn,id){
+  openModal('<h3>'+titulo+'</h3><p style="margin:0">'+texto+'</p><div class="foot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn danger" data-act="'+act+'"'+(id?' data-id="'+id+'"':'')+'>'+btn+'</button></div>');
 }
 async function act(a,d,el){
   switch(a){
-    case"go":view=d.v;render();window.scrollTo(0,0);break;
+    case"go":selEst.clear();view=d.v;render();window.scrollTo(0,0);break;
     case"abrir":selFiel=d.id;view="fiel";render();window.scrollTo(0,0);break;
     case"filtro":ffiltro=d.k;render();break;
     case"fechar":closeModal();break;
@@ -649,6 +864,8 @@ async function act(a,d,el){
       if(p)modalRecibo(p.recibo);else modalBaixa(f,n);break}
     case"confirmarBaixa":confirmarBaixa(d.id,parseInt(d.n,10));break;
     case"recibo":modalRecibo(db.pagamentos.find(x=>x.id===d.id).recibo);break;
+    case"imgRecibo":await enviarArquivoRecibo(d.rec,"png");break;
+    case"pdfRecibo":await enviarArquivoRecibo(d.rec,"pdf");break;
     case"copiar":{
       const r=textoRecibo(d.rec);
       try{await navigator.clipboard.writeText(r.txt);toast("Texto copiado.")}catch(e){toast("Não foi possível copiar. Selecione o texto e copie.")}
@@ -656,30 +873,90 @@ async function act(a,d,el){
     case"enviado":{
       db.pagamentos.forEach(p=>{if(p.recibo===d.rec)p.enviado=true});
       audit("Comprovante enviado",'recibo '+d.rec);save();modalRecibo(d.rec);toast("Marcado como enviado.");break}
-    case"estornar":modalEstorno(d.id);break;
+    case"estornar":{
+      const p=db.pagamentos.find(x=>x.id===d.id);if(!p)break;
+      const juntas=db.pagamentos.filter(x=>x.recibo===p.recibo&&!x.estornado).sort((a,b)=>a.parcela-b.parcela).map(x=>x.id);
+      modalEstorno(juntas,[p.id]);break}
+    case"estornarSel":modalEstorno([...selEst],[...selEst]);break;
+    case"marcarEst":{
+      const cks=[...document.querySelectorAll("#modalRoot .ckEst")],todas=cks.every(c=>c.checked);
+      cks.forEach(c=>c.checked=!todas);atualizarResumoEst();break}
     case"confirmarEstorno":{
       const mot=$("#meMot").value.trim();
+      const ids=[...document.querySelectorAll("#modalRoot .ckEst")].filter(c=>c.checked).map(c=>c.value);
+      if(!ids.length){$("#meErr").textContent="Marque pelo menos uma parcela.";return}
       if(!mot){$("#meErr").textContent="Escreva o motivo do estorno.";return}
-      const p=db.pagamentos.find(x=>x.id===d.id);p.estornado=true;p.motivo=mot;
-      const f=db.fieis.find(x=>x.id===p.fielId);
-      audit("Estornou baixa",f.nome+" · parcela "+p.parcela+" · "+mot);save();closeModal();render();toast("Baixa estornada.");break}
+      const ps=ids.map(i=>db.pagamentos.find(x=>x.id===i)).filter(p=>p&&!p.estornado);
+      ps.forEach(p=>{p.estornado=true;p.motivo=mot});
+      const por={};ps.forEach(p=>{const f=db.fieis.find(x=>x.id===p.fielId),n=f?f.nome:"—";(por[n]=por[n]||[]).push(p.parcela)});
+      audit("Estornou "+ps.length+(ps.length>1?" baixas":" baixa"),Object.keys(por).map(n=>n+" · parcela(s) "+por[n].sort((a,b)=>a-b).join(", ")).join(" | ")+" · "+mot);
+      selEst.clear();save();closeModal();render();toast(ps.length>1?ps.length+" baixas estornadas.":"Baixa estornada.");break}
+    case"excluirFiel":{
+      const f=db.fieis.find(x=>x.id===d.id);if(!f||!can("excluir"))break;
+      const ps=db.pagamentos.filter(p=>p.fielId===f.id),val=ps.filter(p=>!p.estornado),tot=val.reduce((s,p)=>s+p.valor,0);
+      confirmModal("Excluir cadastro","Excluir <b>"+esc(f.nome)+"</b> (carnê "+esc(f.carne)+")? "
+        +(ps.length?"Também serão apagadas <b>"+ps.length+(ps.length>1?" baixas":" baixa")+"</b>"+(val.length?" ("+brl(tot)+" recebidos)":"")+" deste carnê, e esses valores saem dos recebimentos e relatórios. ":"")
+        +"Esta ação não tem volta. Se estiver em dúvida, baixe antes uma cópia em <b>Cópia de segurança</b>.","confirmarExcluirFiel","Excluir cadastro",f.id);break}
+    case"confirmarExcluirFiel":{
+      const f=db.fieis.find(x=>x.id===d.id);if(!f||!can("excluir"))break;
+      const ps=db.pagamentos.filter(p=>p.fielId===f.id),tot=ps.filter(p=>!p.estornado).reduce((s,p)=>s+p.valor,0);
+      db.fieis=db.fieis.filter(x=>x.id!==f.id);db.pagamentos=db.pagamentos.filter(p=>p.fielId!==f.id);
+      audit("Excluiu cadastro",f.nome+" · carnê "+f.carne+" · "+ps.length+" baixa(s) removida(s)"+(tot?" · "+brl(tot):""));
+      save();closeModal();selFiel=null;view="fieis";render();window.scrollTo(0,0);toast("Cadastro excluído.");break}
+    case"excluirUser":{
+      const u=db.users.find(x=>x.id===d.id);if(!u||u.id===me.id||!can("usuarios"))break;
+      confirmModal("Excluir usuário","<b>"+esc(u.nome)+"</b> ("+esc(u.login)+") deixa de ter acesso ao app e o cadastro é apagado. O que essa pessoa já registrou (baixas e histórico) continua guardado com o nome dela.","confirmarExcluirUser","Excluir usuário",u.id);break}
+    case"confirmarExcluirUser":{
+      const u=db.users.find(x=>x.id===d.id);if(!u||u.id===me.id||!can("usuarios"))break;
+      db.users=db.users.filter(x=>x.id!==u.id);audit("Excluiu usuário",u.nome+" ("+u.login+")");
+      save();closeModal();render();toast("Usuário excluído.");break}
     case"novoUser":modalUser();break;
     case"salvarUser":{
       const nome=$("#muNome").value.trim(),login=$("#muLogin").value.trim().toLowerCase(),pass=$("#muPass").value,err=$("#muErr");
       if(!nome||!login){err.textContent="Preencha o nome e o usuário.";return}
       if(/\s/.test(login)){err.textContent="O usuário não pode ter espaços.";return}
-      if(pass.length<6){err.textContent="A senha precisa ter pelo menos 6 caracteres.";return}
+      if(pass.length<8){err.textContent="A senha provisória precisa ter pelo menos 8 caracteres.";return}
       if(db.users.some(u=>u.login===login)){err.textContent="Este usuário já existe.";return}
-      db.users.push(await mkUser(nome,login,pass,$("#muPerfil").value));
+      db.users.push(await mkUser(nome,login,pass,$("#muPerfil").value,true));
       audit("Criou usuário",login+" ("+ROLES[$("#muPerfil").value]+")");save();closeModal();render();toast("Usuário criado.");break}
     case"toggleUser":{
       const u=db.users.find(x=>x.id===d.id);u.ativo=!u.ativo;audit(u.ativo?"Reativou usuário":"Bloqueou usuário",u.login);save();render();break}
     case"senha":modalSenha(d.id);break;
     case"salvarSenha":{
       const pass=$("#msPass").value;
-      if(pass.length<6){$("#msErr").textContent="A senha precisa ter pelo menos 6 caracteres.";return}
-      const u=db.users.find(x=>x.id===d.id);u.salt=uid();u.hash=await hash(u.salt,pass);
-      audit("Trocou senha",u.login);save();closeModal();toast("Senha alterada.");break}
+      if(pass.length<8){$("#msErr").textContent="A senha provisória precisa ter pelo menos 8 caracteres.";return}
+      const u=db.users.find(x=>x.id===d.id);u.salt=uid();u.hash=await hash(u.salt,pass);u.trocar=true;
+      audit("Definiu senha provisória",u.login);save();closeModal();toast("Senha provisória definida. A pessoa criará a própria no próximo acesso.");break}
+    case"editUser":modalEditUser(d.id);break;
+    case"salvarEditUser":{
+      const u=db.users.find(x=>x.id===d.id),err=$("#euErr");
+      const nome=$("#euNome").value.trim(),login=$("#euLogin").value.trim().toLowerCase(),perfil=u.id===me.id?u.perfil:$("#euPerfil").value;
+      if(!nome||!login){err.textContent="Preencha o nome e o usuário.";return}
+      if(/\s/.test(login)){err.textContent="O usuário não pode ter espaços.";return}
+      if(db.users.some(x=>x.id!==u.id&&x.login===login)){err.textContent="Já existe outra pessoa com esse usuário.";return}
+      if(u.perfil==="admin"&&perfil!=="admin"&&db.users.filter(x=>x.perfil==="admin"&&x.ativo).length<2){err.textContent="É preciso manter pelo menos um administrador ativo.";return}
+      const antes=u.nome+" / "+u.login+" / "+ROLES[u.perfil];
+      u.nome=nome;u.login=login;u.perfil=perfil;
+      audit("Editou usuário",antes+" → "+nome+" / "+login+" / "+ROLES[perfil]);save();closeModal();render();$("#whoName").textContent=me.nome;$("#whoRole").textContent=ROLES[me.perfil];toast("Usuário atualizado.");break}
+    case"minhaSenha":modalMinhaSenha();break;
+    case"salvarMinhaSenha":{
+      const err=$("#npErr"),atual=$("#npAtual").value,a=$("#npA").value,b=$("#npB").value;
+      if(!(await confere(me,atual))){err.textContent="A senha atual não confere.";return}
+      const r=avaliarSenha(a,me);
+      if(r.erro){err.textContent=r.erro;return}
+      if(a!==b){err.textContent="As duas senhas não são iguais.";return}
+      if(a===atual){err.textContent="A nova senha precisa ser diferente da atual.";return}
+      me.salt=uid();me.hash=await hash(me.salt,a);me.trocar=false;
+      audit("Criou nova senha própria");save();closeModal();toast("Senha alterada.");break}
+    case"salvarTroca":{
+      const err=$("#npErr"),a=$("#npA").value,b=$("#npB").value,u=trocaPend.u;
+      const r=avaliarSenha(a,u);
+      if(r.erro){err.textContent=r.erro;return}
+      if(a!==b){err.textContent="As duas senhas não são iguais.";return}
+      if(a===trocaPend.atual){err.textContent="A nova senha precisa ser diferente da provisória.";return}
+      u.salt=uid();u.hash=await hash(u.salt,a);u.trocar=false;
+      trocaPend=null;audit("Criou a própria senha");save();closeModal();toast("Senha criada. Bem-vindo!");break}
+    case"cancelarTroca":trocaPend=null;logout();break;
     case"csvPag":{
       const l=[["Recibo","Data","Carnê","Fiel","Parcela","Valor","Forma","Recebido por","Situação"]];
       db.pagamentos.filter(p=>p.data.slice(0,7)===relMes).sort((a,b)=>a.data.localeCompare(b.data)).forEach(p=>{
@@ -702,7 +979,7 @@ async function act(a,d,el){
     case"limpar":confirmModal("Apagar cadastros de exemplo","Isso apaga os 12 fiéis e todos os recebimentos de exemplo. Os usuários de demonstração (exceto o seu) também serão removidos. Esta ação não tem volta.","confirmarLimpar","Apagar exemplos");break;
     case"confirmarLimpar":
       db.fieis=[];db.pagamentos=[];db.exemplo=false;db.config.recibo=1;db.users=db.users.filter(u=>u.id===me.id);
-      audit("Limpou dados de exemplo");save();closeModal();render();toast("Pronto. Troque a senha do administrador.");modalSenha(me.id);break;
+      audit("Limpou dados de exemplo");save();closeModal();render();toast("Pronto.");me.trocar=true;pedirNovaSenha(me,"","Crie agora uma senha própria para o administrador.");break;
   }
 }
 document.addEventListener("click",ev=>{
@@ -713,10 +990,15 @@ document.addEventListener("click",ev=>{
 });
 document.addEventListener("input",ev=>{
   if(ev.target.id==="fq"){fq=ev.target.value;$("#fbody").innerHTML=linhasFieis()}
+  if(ev.target.id==="npA")atualizarForca(ev.target);
 });
 document.addEventListener("change",ev=>{
   const t=ev.target;
-  if(t.id==="recMes"&&t.value){recMes=t.value;render()}
+  if(t.id==="npMostrar"){["npAtual","npA","npB"].forEach(i=>{const e=$("#"+i);if(e)e.type=t.checked?"text":"password"})}
+  if(t.id==="recMes"&&t.value){recMes=t.value;selEst.clear();render()}
+  if(t.id==="selTodas"){document.querySelectorAll(".ckRec").forEach(c=>{c.checked=t.checked;t.checked?selEst.add(c.value):selEst.delete(c.value)});atualizarBarraEst()}
+  if(t.classList&&t.classList.contains("ckRec")){t.checked?selEst.add(t.value):selEst.delete(t.value);atualizarBarraEst()}
+  if(t.classList&&t.classList.contains("ckEst"))atualizarResumoEst();
   if(t.id==="relMes"&&t.value){relMes=t.value;render()}
   if(t.id==="restore"&&t.files&&t.files[0]){
     const rd=new FileReader();
@@ -731,9 +1013,13 @@ document.addEventListener("change",ev=>{
     rd.readAsText(t.files[0]);t.value="";
   }
 });
-document.addEventListener("keydown",ev=>{if(ev.key==="Escape")closeModal()});
+document.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape"){if(trocaPend){trocaPend=null;logout()}else closeModal()}
+  if(ev.key==="Enter"&&ev.target&&["npAtual","npA","npB"].includes(ev.target.id)){const b=document.querySelector('#modalRoot [data-act="salvarTroca"],#modalRoot [data-act="salvarMinhaSenha"]');if(b)b.click()}
+});
 $("#loginForm").addEventListener("submit",doLogin);
 $("#logoutBtn").addEventListener("click",()=>logout());
+$("#pwdBtn").addEventListener("click",()=>modalMinhaSenha());
 $("#eyeBtn").addEventListener("click",()=>{const i=$("#lgPass"),v=i.type==="password";i.type=v?"text":"password";$("#eyeBtn").setAttribute("aria-label",v?"Ocultar senha":"Mostrar senha")});
 
 async function init(){
