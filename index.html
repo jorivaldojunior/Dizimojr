@@ -236,6 +236,16 @@ th.sel,td.sel{width:38px;padding-right:0}
   @keyframes udup{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
 }
 .ud-list .ud-nm{white-space:normal;line-height:1.25}
+/* comprovante responsivo no celular */
+.papel{flex:none;width:fit-content;max-width:100%}
+@media (max-width:520px){
+  .papel{padding:14px 10px;width:100%}
+  .papel pre{font-size:clamp(9px,calc((100vw - 104px) / 21.4),13px);line-height:1.45}
+  .papel-logo{width:72px;height:72px}
+  .papel ~ .foot{flex-wrap:wrap;gap:8px}
+  .papel ~ .foot .btn{flex:1 1 130px}
+  .papel ~ .foot .btn.primary{flex:1 1 100%;order:-1}
+}
 </style>
 
 </head><body>
